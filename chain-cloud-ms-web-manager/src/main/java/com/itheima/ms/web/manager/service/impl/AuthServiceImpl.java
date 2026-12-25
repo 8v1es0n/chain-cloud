@@ -11,12 +11,15 @@ import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
 import com.itheima.auth.sdk.common.Result;
 import com.itheima.auth.sdk.dto.*;
+import com.itheima.chaincloud.api.aigc.AIGCFeign;
 import com.itheima.chaincloud.api.auth.AuthFeign;
 import com.itheima.chaincloud.api.base.common.WorkSchedulingFeign;
 import com.itheima.chaincloud.common.util.AuthTemplateThreadLocal;
 import com.itheima.chaincloud.common.util.HttpUtil;
 import com.itheima.chaincloud.common.util.PageResponse;
 import com.itheima.chaincloud.common.vo.R;
+import com.itheima.chaincloud.domain.aigc.domain.RiskLoginResponse;
+import com.itheima.chaincloud.domain.aigc.enums.RiskLevel;
 import com.itheima.chaincloud.domain.base.basic.WorkSchedulingDTO;
 import com.itheima.chaincloud.domain.base.enums.StatusEnum;
 import com.itheima.chaincloud.domain.base.enums.WorkUserTypeEnum;
@@ -54,6 +57,7 @@ public class AuthServiceImpl implements AuthService {
     private final WorkSchedulingFeign workSchedulingFeign;
     private final StringRedisTemplate stringRedisTemplate;
     private final AuthFeign authFeign;
+    private final AIGCFeign aigcFeign;
 
     // 验证码生成器
     private final CodeGenerator captchaGenerator = new MathGenerator(1);
@@ -71,6 +75,37 @@ public class AuthServiceImpl implements AuthService {
         }
         String loginIp = HttpUtil.getClientIp();
         String deviceInfo = HttpUtil.getDeviceInfo();
+
+        // 1. 执行登录风控评估（服务异常/超时降级为需要验证码）
+        RiskLoginResponse riskResponse;
+        try {
+            riskResponse = this.aigcFeign.assessLoginRisk(login.getAccount(), 1, loginIp, deviceInfo);
+        } catch (Exception e) {
+            log.error("调用登录风控服务异常，降级为需要验证码校验，account={}", login.getAccount(), e);
+            riskResponse = RiskLoginResponse.builder()
+                    .riskLevel(RiskLevel.MEDIUM)
+                    .needCaptcha(true)
+                    .reason("风控服务异常，需进行验证码校验")
+                    .build();
+        }
+
+        // 2. 高风险直接拒绝登录
+        if (ObjectUtil.isNotEmpty(riskResponse) && RiskLevel.HIGH == riskResponse.getRiskLevel()) {
+            return R.error("存在登录风险，禁止登录：" + riskResponse.getReason());
+        }
+
+        // 3. 中风险或需要验证码时，校验验证码
+        if (ObjectUtil.isEmpty(riskResponse)
+                || Boolean.TRUE.equals(riskResponse.getNeedCaptcha())
+                || RiskLevel.MEDIUM == riskResponse.getRiskLevel()) {
+            if (StrUtil.hasBlank(login.getKey(), login.getCode())) {
+                return R.error("请输入验证码");
+            }
+            if (!this.check(login.getKey(), login.getCode())) {
+                return R.error("验证码错误");
+            }
+        }
+
         LoginDTO loginDTO = this.authFeign.login(login.getAccount(), login.getPassword(), 1, loginIp, deviceInfo);
         if (ObjectUtil.isEmpty(loginDTO)) {
             return R.error("用户名或密码错误");
@@ -100,8 +135,17 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     public boolean check(String key, String value) {
-        //TODO 待实现
-        return false;
+        if (StrUtil.hasBlank(key, value)) {
+            return false;
+        }
+        String redisKey = CAPTCHA_REDIS_PREFIX + key;
+        String redisCode = this.stringRedisTemplate.opsForValue().get(redisKey);
+        if (StrUtil.isBlank(redisCode)) {
+            return false;
+        }
+        // 校验后删除验证码，防止重复使用
+        this.stringRedisTemplate.delete(redisKey);
+        return this.captchaGenerator.verify(redisCode, value);
     }
 
     /**

@@ -1,6 +1,7 @@
 package com.itheima.ms.aigc.controller;
 
 import com.itheima.chaincloud.domain.aigc.domain.RiskLoginResponse;
+import com.itheima.ms.aigc.service.RiskControlService;
 import io.swagger.annotations.Api;
 import io.swagger.annotations.ApiOperation;
 import lombok.RequiredArgsConstructor;
@@ -17,6 +18,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class RiskControlController {
 
+    private final RiskControlService riskControlService;
+
     /**
      * 登录账号的风险评估
      *
@@ -32,7 +35,7 @@ public class RiskControlController {
                                              @RequestParam("userType") Integer userType,
                                              @RequestParam("loginIp") String loginIp,
                                              @RequestParam("deviceInfo") String deviceInfo){
-        return null;
+        return this.riskControlService.assessLoginRisk(account, userType, loginIp, deviceInfo);
     }
 
 }

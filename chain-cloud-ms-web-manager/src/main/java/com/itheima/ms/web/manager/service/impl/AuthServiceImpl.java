@@ -8,10 +8,13 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.date.LocalDateTimeUtil;
 import cn.hutool.core.text.CharSequenceUtil;
 import cn.hutool.core.util.ObjectUtil;
+import cn.hutool.core.util.StrUtil;
 import com.itheima.auth.sdk.common.Result;
 import com.itheima.auth.sdk.dto.*;
+import com.itheima.chaincloud.api.auth.AuthFeign;
 import com.itheima.chaincloud.api.base.common.WorkSchedulingFeign;
 import com.itheima.chaincloud.common.util.AuthTemplateThreadLocal;
+import com.itheima.chaincloud.common.util.HttpUtil;
 import com.itheima.chaincloud.common.util.PageResponse;
 import com.itheima.chaincloud.common.vo.R;
 import com.itheima.chaincloud.domain.base.basic.WorkSchedulingDTO;
@@ -50,6 +53,7 @@ public class AuthServiceImpl implements AuthService {
     private String roleId;
     private final WorkSchedulingFeign workSchedulingFeign;
     private final StringRedisTemplate stringRedisTemplate;
+    private final AuthFeign authFeign;
 
     // 验证码生成器
     private final CodeGenerator captchaGenerator = new MathGenerator(1);
@@ -62,7 +66,16 @@ public class AuthServiceImpl implements AuthService {
      */
     @Override
     public R<LoginDTO> login(LoginParamDTO login) {
-        return R.error("用户名或密码错误");
+        if (ObjectUtil.isEmpty(login) || StrUtil.hasBlank(login.getAccount(), login.getPassword())) {
+            return R.error("用户名或密码不能为空");
+        }
+        String loginIp = HttpUtil.getClientIp();
+        String deviceInfo = HttpUtil.getDeviceInfo();
+        LoginDTO loginDTO = this.authFeign.login(login.getAccount(), login.getPassword(), 1, loginIp, deviceInfo);
+        if (ObjectUtil.isEmpty(loginDTO)) {
+            return R.error("用户名或密码错误");
+        }
+        return R.success(loginDTO);
     }
 
     @Override

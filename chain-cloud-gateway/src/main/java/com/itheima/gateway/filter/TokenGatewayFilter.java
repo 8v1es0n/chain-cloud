@@ -1,5 +1,6 @@
 package com.itheima.gateway.filter;
 
+import cn.hutool.core.codec.Base64;
 import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONUtil;
@@ -71,7 +72,7 @@ public class TokenGatewayFilter implements GatewayFilter, Ordered {
         }
 
         //4. 校验通过，向下游传递用户信息和token
-        exchange.getRequest().mutate().header(Constants.GATEWAY.USERINFO, JSONUtil.toJsonStr(authUserInfoDTO));
+        exchange.getRequest().mutate().header(Constants.GATEWAY.USERINFO, Base64.encode(JSONUtil.toJsonStr(authUserInfoDTO)));
         exchange.getRequest().mutate().header(Constants.GATEWAY.TOKEN, token);
         //4.1 校验通过放行
         return chain.filter(exchange);

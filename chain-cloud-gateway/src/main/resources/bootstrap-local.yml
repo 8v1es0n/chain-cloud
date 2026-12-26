@@ -35,7 +35,7 @@ spring:
             - Path=/customer/**
           filters:
             - StripPrefix=1
-#            - CustomerToken
+            - CustomerToken
             - AddRequestHeader=X-Request-From, chain-cloud-gateway
         - id: chain-cloud-ms-web-driver
           uri: lb://chain-cloud-ms-web-driver

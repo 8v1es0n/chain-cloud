@@ -22,7 +22,7 @@
 | `chain-cloud-ms-web-manager` | `/manager/**` | `lb://chain-cloud-ms-web-manager` | `ManagerToken`（已启用） | 管理后台聚合服务 |
 | `chain-cloud-ms-web-courier` | `/courier/**` | `lb://chain-cloud-ms-web-courier` | `CourierToken`（已启用） | 快递员端聚合服务 |
 | `chain-cloud-ms-web-driver` | `/driver/**` | `lb://chain-cloud-ms-web-driver` | `DriverToken`（已启用） | 司机端聚合服务 |
-| `chain-cloud-ms-web-customer` | `/customer/**` | `lb://chain-cloud-ms-web-customer` | `CustomerToken`（待启用） | 用户端聚合服务 |
+| `chain-cloud-ms-web-customer` | `/customer/**` | `lb://chain-cloud-ms-web-customer` | `CustomerToken`（已启用） | 用户端聚合服务 |
 | `chain-cloud-ms-trade` | `/trade/notify/**` | `lb://chain-cloud-ms-trade` | 无 | 第三方支付异步回调 |
 
 ---
@@ -35,7 +35,7 @@
 flowchart LR
     A[客户端请求] --> B{命中 cc.noAuthPaths 白名单?}
     B -- 是 --> F[直接放行转发]
-    B -- 否 --> C[从 Header 读取 Authorization]
+    B -- 否 --> C["从 Header 读取 Token（Authorization / access_token）"]
     C --> D{Token 非空且公钥验签通过?}
     D -- 否 --> E1[返回 401 Unauthorized]
     D -- 是 --> G{端侧角色鉴权 auth 通过?}
@@ -53,10 +53,13 @@ flowchart LR
 | `ManagerTokenGatewayFilterFactory` | 管理端过滤器：通过 `TokenCheckService.parserToken(token)` 验签；若为超级管理员直接放行，否则校验用户角色与 `role.manager` 存在交集。 |
 | `CourierTokenGatewayFilterFactory` | 快递员端过滤器：通过 `TokenCheckService.parserToken(token)` 验签，校验用户角色与 `role.courier` 存在交集。 |
 | `DriverTokenGatewayFilterFactory` | 司机端过滤器：通过 `TokenCheckService.parserToken(token)` 验签，校验用户角色与 `role.driver` 存在交集。 |
+| `CustomerTokenGatewayFilterFactory` | 用户端过滤器：从 `access_token` 请求头提取令牌，通过 `JwtUtils.checkToken` 使用 Nacos 配置的 RSA 公钥（`cc.jwt.publicKey`）验签并解析 `userId`，不调用权限管家且直接跳过角色鉴权。 |
 
 ### 3.3 请求头约定
 
-- **前端传入**：管理端、快递员端、司机端均在 HTTP Header 中携带 `Authorization: <token>`。
+- **前端传入**：
+  - 管理端、快递员端、司机端在 HTTP Header 中携带 `Authorization: <token>`。
+  - 用户端采用双 Token（`access_token` / `refresh_token`），业务请求在 HTTP Header 中携带 `access_token: <access_token>`。
 - **网关向下游透传**：
   - `X-Request-From: chain-cloud-gateway`（路由过滤器注入）
   - `userInfo`: `AuthUserInfoDTO` 的 JSON 经 Base64 编码后的字符串（避免中文用户名在 HTTP Header 中乱码，下游由 `UserInterceptor` 自动解码并写入 `UserThreadLocal`）
@@ -68,7 +71,9 @@ flowchart LR
 
 ### 4.1 权限系统与公钥配置
 
-- 公钥路径：`src/main/resources/auth/pub.key`（由 `itcast.authority.public-key-file` 指定），用于 `TokenCheckService` 本地无状态验签。
+- 权限系统公钥路径：`src/main/resources/auth/pub.key`（由 `itcast.authority.public-key-file` 指定），用于管理端/快递员端/司机端 `TokenCheckService` 本地无状态验签。
+- 用户端 RSA 公钥配置（来源于 Nacos）：
+  - `cc.jwt.publicKey`：用户端 JWT 验签所使用的 RSA 公钥（由 `JwtProperties` 绑定），用于 `CustomerTokenGatewayFilterFactory` 校验 `access_token`。
 - 角色 ID 配置（来源于 Nacos）：
   - `role.manager`：允许访问管理端的角色 ID 列表（支持逗号分隔多个 ID）
   - `role.courier`：允许访问快递员端的角色 ID
@@ -88,7 +93,7 @@ flowchart LR
 
 | HTTP 状态码 | 触发位置 | 常见原因 |
 |---|---|---|
-| `401 Unauthorized` | 网关 `TokenGatewayFilter` | 请求未携带 `Authorization` 请求头，或 Token 无效/已过期/验签失败。 |
+| `401 Unauthorized` | 网关 `TokenGatewayFilter` | 请求未携带 `Authorization`（用户端为 `access_token`）请求头，或 Token 无效/已过期/验签失败。 |
 | `400 Bad Request` | 网关 `TokenGatewayFilter` | Token 合法，但当前账号不具备目标端对应的角色权限（如用司机账号访问管理端接口），或权限中心查询角色失败。 |
 | `403 Forbidden` | 下游微服务 `UserInterceptor` / `TokenInterceptor` | 绕过网关直接调用微服务（缺少 `X-Request-From`），或网关路由未启用对应 `*Token` 过滤器导致下游缺少 `userInfo` / `token` 请求头。 |
 

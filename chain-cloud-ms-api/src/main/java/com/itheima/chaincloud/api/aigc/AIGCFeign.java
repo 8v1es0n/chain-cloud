@@ -1,8 +1,10 @@
 package com.itheima.chaincloud.api.aigc;
 
 import com.itheima.chaincloud.domain.aigc.domain.RiskLoginResponse;
+import com.itheima.chaincloud.domain.aigc.domain.RiskRefreshTokenResponse;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import springfox.documentation.annotations.ApiIgnore;
 
@@ -24,4 +26,13 @@ public interface AIGCFeign {
                                       @RequestParam("userType") Integer userType,
                                       @RequestParam("loginIp") String loginIp,
                                       @RequestParam("deviceInfo") String deviceInfo);
+
+    /**
+     * 刷新 Token 风险评估
+     *
+     * @param body 刷新令牌相关的登录/设备/IP 信息（JSON 字符串）
+     * @return 风险评估结果
+     */
+    @PostMapping("/risk/refresh-token")
+    RiskRefreshTokenResponse assessRefreshTokenRisk(@RequestBody String body);
 }

@@ -28,6 +28,11 @@ public class RiskControlServiceImpl implements RiskControlService {
      */
     private static final Long RISK_LOGIN_AGENT_ID = 1001L;
 
+    /**
+     * 刷新 Token 风控智能体 ID
+     */
+    private static final Long RISK_REFRESH_TOKEN_AGENT_ID = 1002L;
+
     private final AuthFeign authFeign;
     private final AgentServerClient agentServerClient;
 
@@ -81,13 +86,51 @@ public class RiskControlServiceImpl implements RiskControlService {
 
     @Override
     public RiskRefreshTokenResponse assessRefreshTokenRisk(String body) {
-        return null;
+        if (StrUtil.isBlank(body)) {
+            log.warn("刷新Token风控评估入参为空，安全优先降级为高风险");
+            return fallbackRefreshTokenRiskResponse("风控评估入参为空，拒绝刷新");
+        }
+        try {
+            // 1. 构建请求体，调用 1002 刷新 Token 风控智能体
+            ChatRequestDTO requestDTO = ChatRequestDTO.builder()
+                    .question("分析 refresh_token 风险：" + body)
+                    .sessionId(AgentServerClient.DEFAULT_SESSION_ID)
+                    .userToken(AgentServerClient.DEFAULT_USER_TOKEN)
+                    .agentId(RISK_REFRESH_TOKEN_AGENT_ID)
+                    .build();
+
+            log.debug("调用刷新Token风控智能体，body={}", body);
+            String result = this.agentServerClient.chat(requestDTO);
+            if (StrUtil.isBlank(result) || !JSONUtil.isTypeJSONObject(result)) {
+                log.warn("刷新Token风控智能体返回非预期结果，安全优先降级为高风险，result={}", result);
+                return fallbackRefreshTokenRiskResponse("风控服务返回异常，拒绝刷新");
+            }
+
+            // 2. 解析风控评估结果
+            RiskRefreshTokenResponse response = JSONUtil.toBean(result, RiskRefreshTokenResponse.class);
+            if (ObjectUtil.isEmpty(response) || ObjectUtil.isEmpty(response.getRiskLevel())) {
+                log.warn("刷新Token风控结果解析缺失关键字段，安全优先降级为高风险，result={}", result);
+                return fallbackRefreshTokenRiskResponse("风控结果解析异常，拒绝刷新");
+            }
+            return response;
+        } catch (Exception e) {
+            log.error("刷新Token风控评估异常，安全优先降级为高风险", e);
+            return fallbackRefreshTokenRiskResponse("风控服务异常，拒绝刷新");
+        }
     }
 
     private RiskLoginResponse fallbackRiskResponse(String reason) {
         return RiskLoginResponse.builder()
                 .riskLevel(RiskLevel.MEDIUM)
                 .needCaptcha(true)
+                .reason(reason)
+                .build();
+    }
+
+    private RiskRefreshTokenResponse fallbackRefreshTokenRiskResponse(String reason) {
+        return RiskRefreshTokenResponse.builder()
+                .riskLevel(RiskLevel.HIGH)
+                .riskScore(1.0)
                 .reason(reason)
                 .build();
     }

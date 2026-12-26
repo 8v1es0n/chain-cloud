@@ -3,14 +3,21 @@ package com.itheima.ms.web.customer.service.impl;
 import cn.hutool.core.date.DateField;
 import cn.hutool.core.map.MapUtil;
 import cn.hutool.crypto.SecureUtil;
+import cn.hutool.json.JSONUtil;
+import com.itheima.chaincloud.api.aigc.AIGCFeign;
 import com.itheima.chaincloud.common.constant.Constants;
+import com.itheima.chaincloud.common.util.HttpUtil;
 import com.itheima.chaincloud.common.util.JwtUtils;
 import com.itheima.chaincloud.common.util.ObjectUtil;
 import com.itheima.chaincloud.common.util.StrUtil;
+import com.itheima.chaincloud.domain.aigc.domain.RiskRefreshTokenResponse;
+import com.itheima.chaincloud.domain.aigc.enums.RiskLevel;
+import com.itheima.ms.web.customer.bean.LoginInfo;
 import com.itheima.ms.web.customer.properties.JwtProperties;
 import com.itheima.ms.web.customer.service.MemberService;
 import com.itheima.ms.web.customer.service.TokenService;
 import com.itheima.ms.web.customer.vo.user.UserLoginVO;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
@@ -18,6 +25,7 @@ import javax.annotation.Resource;
 import java.time.Duration;
 import java.util.Map;
 
+@Slf4j
 @Service
 public class TokenServiceImpl implements TokenService {
 
@@ -28,6 +36,8 @@ public class TokenServiceImpl implements TokenService {
     private StringRedisTemplate stringRedisTemplate;
     @Resource
     private MemberService memberService;
+    @Resource
+    private AIGCFeign aigcFeign;
 
     public String createAccessToken(Map<String, Object> claims) {
         //生成短令牌的有效期时间单位为：分钟
@@ -74,6 +84,12 @@ public class TokenServiceImpl implements TokenService {
         // 从claims中获取用户id
         var userId = MapUtil.getLong(originClaims, Constants.GATEWAY.USER_ID);
 
+        // 刷新前进行 AI 风控评估（安全优先：无登录信息、风控异常或结果为中/高风险时，作废原 refreshToken 并拒绝刷新）
+        if (!this.checkRefreshTokenRisk(userId)) {
+            this.stringRedisTemplate.delete(redisKey);
+            return null;
+        }
+
         // 更新用户登录信息
         this.memberService.updateLoginInfo(userId);
 
@@ -88,6 +104,40 @@ public class TokenServiceImpl implements TokenService {
                 .accessToken(accessToken)
                 .refreshToken(newRefreshToken)
                 .build();
+    }
+
+    /**
+     * 校验刷新 Token 风险，仅 LOW 风险允许刷新；中/高风险、缺失登录信息或服务异常均拒绝
+     *
+     * @param userId 用户 id
+     * @return true-允许刷新，false-拒绝刷新
+     */
+    private boolean checkRefreshTokenRisk(Long userId) {
+        LoginInfo loginInfo = this.memberService.getLoginInfo(userId);
+        if (ObjectUtil.isEmpty(loginInfo) || StrUtil.isBlank(loginInfo.getLoginIP())) {
+            log.warn("未查询到用户登录信息，安全优先拒绝刷新token，userId={}", userId);
+            return false;
+        }
+
+        // 填充本次请求的刷新 IP 与设备信息（保留上次的 lastRefreshTime 和 refreshCount 供风控评估）
+        loginInfo.setRefreshIP(HttpUtil.getClientIp());
+        loginInfo.setRefreshDeviceInfo(HttpUtil.getDeviceInfo());
+
+        try {
+            RiskRefreshTokenResponse riskResponse = this.aigcFeign.assessRefreshTokenRisk(JSONUtil.toJsonStr(loginInfo));
+            if (ObjectUtil.isEmpty(riskResponse) || riskResponse.getRiskLevel() != RiskLevel.LOW) {
+                log.warn("刷新token风控未通过，拒绝刷新，userId={}, riskLevel={}, riskScore={}, reason={}",
+                        userId,
+                        ObjectUtil.isEmpty(riskResponse) ? null : riskResponse.getRiskLevel(),
+                        ObjectUtil.isEmpty(riskResponse) ? null : riskResponse.getRiskScore(),
+                        ObjectUtil.isEmpty(riskResponse) ? "风控返回为空" : riskResponse.getReason());
+                return false;
+            }
+            return true;
+        } catch (Exception e) {
+            log.error("调用刷新token风控服务异常，安全优先拒绝刷新，userId={}", userId, e);
+            return false;
+        }
     }
 
 }

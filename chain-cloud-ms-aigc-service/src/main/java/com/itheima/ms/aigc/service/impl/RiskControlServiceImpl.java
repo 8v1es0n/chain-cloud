@@ -11,6 +11,7 @@ import com.itheima.chaincloud.domain.aigc.enums.RiskLevel;
 import com.itheima.chaincloud.domain.auth.domain.LoginRecordDTO;
 import com.itheima.ms.aigc.feign.AgentServerClient;
 import com.itheima.ms.aigc.feign.dto.ChatRequestDTO;
+import com.itheima.ms.aigc.properties.RiskControlProperties;
 import com.itheima.ms.aigc.service.RiskControlService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -35,9 +36,18 @@ public class RiskControlServiceImpl implements RiskControlService {
 
     private final AuthFeign authFeign;
     private final AgentServerClient agentServerClient;
+    private final RiskControlProperties riskControlProperties;
 
     @Override
     public RiskLoginResponse assessLoginRisk(String account, Integer userType, String loginIp, String deviceInfo) {
+        if (!this.riskControlProperties.isLoginEnabled()) {
+            log.info("登录风控开关已关闭，默认放行，account={}, userType={}", account, userType);
+            return RiskLoginResponse.builder()
+                    .riskLevel(RiskLevel.LOW)
+                    .needCaptcha(false)
+                    .reason("登录风控开关已关闭，默认放行")
+                    .build();
+        }
         try {
             // 1. 查询最近 10 条历史登录记录
             List<LoginRecordDTO> recordList = this.authFeign.queryRecordList(account, userType);
@@ -86,6 +96,14 @@ public class RiskControlServiceImpl implements RiskControlService {
 
     @Override
     public RiskRefreshTokenResponse assessRefreshTokenRisk(String body) {
+        if (!this.riskControlProperties.isRefreshTokenEnabled()) {
+            log.info("刷新Token风控开关已关闭，默认放行");
+            return RiskRefreshTokenResponse.builder()
+                    .riskLevel(RiskLevel.LOW)
+                    .riskScore(0.0)
+                    .reason("刷新Token风控开关已关闭，默认放行")
+                    .build();
+        }
         if (StrUtil.isBlank(body)) {
             log.warn("刷新Token风控评估入参为空，安全优先降级为高风险");
             return fallbackRefreshTokenRiskResponse("风控评估入参为空，拒绝刷新");

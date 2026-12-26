@@ -16,7 +16,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-import java.util.Collections;
 import java.util.List;
 
 @Slf4j
@@ -37,7 +36,15 @@ public class RiskControlServiceImpl implements RiskControlService {
         try {
             // 1. 查询最近 10 条历史登录记录
             List<LoginRecordDTO> recordList = this.authFeign.queryRecordList(account, userType);
-            String recordJson = JSONUtil.toJsonStr(CollUtil.isEmpty(recordList) ? Collections.emptyList() : recordList);
+            if (CollUtil.isEmpty(recordList)) {
+                log.info("账号暂无历史登录记录，判定为中风险需验证码校验，account={}, userType={}", account, userType);
+                return RiskLoginResponse.builder()
+                        .riskLevel(RiskLevel.MEDIUM)
+                        .needCaptcha(true)
+                        .reason("首次登录或无历史登录记录，需进行验证码校验")
+                        .build();
+            }
+            String recordJson = JSONUtil.toJsonStr(recordList);
 
             // 2. 组装风控评估问题并构建请求体
             String question = StrUtil.format(

@@ -14,12 +14,16 @@ import com.itheima.chaincloud.domain.carriage.domain.CarriageDTO;
 import com.itheima.chaincloud.domain.carriage.domain.WaybillDTO;
 import com.itheima.ms.carriage.entity.CarriageEntity;
 import com.itheima.ms.carriage.enums.CarriageExceptionEnum;
+import com.itheima.ms.carriage.handler.CarriageChainHandler;
 import com.itheima.ms.carriage.mapper.CarriageMapper;
 import com.itheima.ms.carriage.service.CarriageService;
 import com.itheima.ms.carriage.utils.CarriageUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import javax.annotation.Resource;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.Collection;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -27,6 +31,9 @@ import java.util.stream.Collectors;
 @Slf4j
 @Service
 public class CarriageServiceImpl extends ServiceImpl<CarriageMapper, CarriageEntity> implements CarriageService {
+
+    @Resource
+    private CarriageChainHandler carriageChainHandler;
 
     @Override
     public List<CarriageDTO> findAll() {
@@ -106,11 +113,78 @@ public class CarriageServiceImpl extends ServiceImpl<CarriageMapper, CarriageEnt
 
     @Override
     public CarriageDTO compute(WaybillDTO waybillDTO) {
-        //TODO 返回默认数据
-        return CarriageDTO.builder()
-                .expense(18d)
-                .computeWeight(1d)
-                .build();
+        // 1. 根据参数查找运费模板
+        CarriageEntity carriage = this.carriageChainHandler.findCarriage(waybillDTO);
+        if (ObjectUtil.isEmpty(carriage)) {
+            throw new CCException(CarriageExceptionEnum.NOT_FOUND);
+        }
+
+        // 2. 计算计费重量（比较实际重量与体积重量，并按分段规则取整）
+        double computeWeight = this.getComputeWeight(waybillDTO, carriage);
+
+        // 3. 计算运费：首重价格 + (计费重量 - 1) * 续重价格，保留2位小数
+        BigDecimal expense = BigDecimal.valueOf(carriage.getFirstWeight())
+                .add(BigDecimal.valueOf(computeWeight)
+                        .subtract(BigDecimal.ONE)
+                        .multiply(BigDecimal.valueOf(carriage.getContinuousWeight())))
+                .setScale(2, RoundingMode.HALF_UP);
+
+        // 4. 封装结果返回
+        CarriageDTO carriageDTO = CarriageUtils.toDTO(carriage);
+        carriageDTO.setComputeWeight(computeWeight);
+        carriageDTO.setExpense(expense.doubleValue());
+        return carriageDTO;
+    }
+
+    /**
+     * 计算计费重量（单位：kg）
+     */
+    private double getComputeWeight(WaybillDTO waybillDTO, CarriageEntity carriage) {
+        // 1. 计算体积（cm^3）
+        Integer volume = waybillDTO.getVolume();
+        if (ObjectUtil.isEmpty(volume)) {
+            if (ObjectUtil.isAllNotEmpty(waybillDTO.getMeasureLong(), waybillDTO.getMeasureWidth(), waybillDTO.getMeasureHigh())) {
+                volume = waybillDTO.getMeasureLong() * waybillDTO.getMeasureWidth() * waybillDTO.getMeasureHigh();
+            } else {
+                volume = 0;
+            }
+        }
+
+        // 2. 计算体积重量 = 体积 / 轻抛系数
+        BigDecimal volumeWeight = BigDecimal.ZERO;
+        if (volume > 0 && carriage.getLightThrowingCoefficient() != null && carriage.getLightThrowingCoefficient() > 0) {
+            volumeWeight = BigDecimal.valueOf(volume)
+                    .divide(BigDecimal.valueOf(carriage.getLightThrowingCoefficient()), 4, RoundingMode.HALF_UP);
+        }
+
+        // 3. 取实际重量与体积重量的较大值
+        BigDecimal computeWeight = BigDecimal.valueOf(waybillDTO.getWeight()).max(volumeWeight);
+
+        // 4. 按分段规则处理小数点
+        // 不满1kg，按1kg计费
+        if (computeWeight.compareTo(BigDecimal.ONE) < 0) {
+            return 1.0d;
+        }
+        // 10kg以下：以0.1kg为计重单位，四舍五入保留1位小数
+        if (computeWeight.compareTo(BigDecimal.TEN) < 0) {
+            return computeWeight.setScale(1, RoundingMode.HALF_UP).doubleValue();
+        }
+        // 10-100kg：先四舍五入保留1位小数，再按0.5kg为计重单位，不足0.5kg按0.5kg算
+        if (computeWeight.compareTo(BigDecimal.valueOf(100)) < 0) {
+            BigDecimal rounded = computeWeight.setScale(1, RoundingMode.HALF_UP);
+            BigDecimal[] divRem = rounded.divideAndRemainder(BigDecimal.ONE);
+            BigDecimal integerPart = divRem[0];
+            BigDecimal fractionalPart = divRem[1];
+            if (fractionalPart.compareTo(BigDecimal.ZERO) == 0) {
+                return integerPart.doubleValue();
+            }
+            if (fractionalPart.compareTo(new BigDecimal("0.5")) <= 0) {
+                return integerPart.add(new BigDecimal("0.5")).doubleValue();
+            }
+            return integerPart.add(BigDecimal.ONE).doubleValue();
+        }
+        // 100kg及以上：四舍五入取整
+        return computeWeight.setScale(0, RoundingMode.HALF_UP).doubleValue();
     }
 
 

@@ -36,7 +36,7 @@ public class CarriageController {
 
     @PostMapping("compute")
     @ApiOperation(value = "运费计算")
-    public CarriageDTO compute(@RequestBody WaybillDTO waybillDTO) {
+    public CarriageDTO compute(@RequestBody @Validated WaybillDTO waybillDTO) {
         return carriageService.compute(waybillDTO);
     }
 

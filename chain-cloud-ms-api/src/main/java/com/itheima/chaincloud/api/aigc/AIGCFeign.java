@@ -1,5 +1,6 @@
 package com.itheima.chaincloud.api.aigc;
 
+import com.itheima.chaincloud.domain.aigc.domain.ComputeCarriageResponse;
 import com.itheima.chaincloud.domain.aigc.domain.RiskLoginResponse;
 import com.itheima.chaincloud.domain.aigc.domain.RiskRefreshTokenResponse;
 import org.springframework.cloud.openfeign.FeignClient;
@@ -35,4 +36,13 @@ public interface AIGCFeign {
      */
     @PostMapping("/risk/refresh-token")
     RiskRefreshTokenResponse assessRefreshTokenRisk(@RequestBody String body);
+
+    /**
+     * AI 智能计算运费
+     *
+     * @param question 运输信息描述（如：魔都到北京2kg）
+     * @return 运费计算结果
+     */
+    @PostMapping("/carriage/compute")
+    ComputeCarriageResponse computeCarriage(@RequestParam("question") String question);
 }

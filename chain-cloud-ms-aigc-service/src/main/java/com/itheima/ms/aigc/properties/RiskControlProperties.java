@@ -30,6 +30,11 @@ public class RiskControlProperties {
     private RefreshToken refreshToken = new RefreshToken();
 
     /**
+     * AI 算运费开关配置
+     */
+    private Carriage carriage = new Carriage();
+
+    /**
      * 登录风控是否开启
      */
     public boolean isLoginEnabled() {
@@ -41,6 +46,13 @@ public class RiskControlProperties {
      */
     public boolean isRefreshTokenEnabled() {
         return this.enabled && this.refreshToken.isEnabled();
+    }
+
+    /**
+     * AI 算运费是否开启
+     */
+    public boolean isCarriageEnabled() {
+        return this.enabled && this.carriage.isEnabled();
     }
 
     @Data
@@ -55,6 +67,14 @@ public class RiskControlProperties {
     public static class RefreshToken {
         /**
          * 刷新 Token 风控子开关（Agent 1002）
+         */
+        private boolean enabled = true;
+    }
+
+    @Data
+    public static class Carriage {
+        /**
+         * AI 算运费子开关（Agent 1003）
          */
         private boolean enabled = true;
     }

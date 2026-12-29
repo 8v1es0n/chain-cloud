@@ -6,9 +6,11 @@ import cn.hutool.core.collection.ListUtil;
 import cn.hutool.core.date.LocalDateTimeUtil;
 import cn.hutool.core.img.ImgUtil;
 import cn.hutool.core.util.ObjectUtil;
+import cn.hutool.core.util.StrUtil;
 import cn.hutool.extra.qrcode.QrCodeUtil;
 import com.alibaba.cloud.commons.lang.StringUtils;
 import com.google.zxing.BarcodeFormat;
+import com.itheima.chaincloud.api.aigc.AIGCFeign;
 import com.itheima.chaincloud.api.base.common.AreaFeign;
 import com.itheima.chaincloud.api.oms.CargoFeign;
 import com.itheima.chaincloud.api.oms.GoodFeign;
@@ -22,6 +24,7 @@ import com.itheima.chaincloud.api.work.TransportOrderFeign;
 import com.itheima.chaincloud.common.exception.CCWebException;
 import com.itheima.chaincloud.common.util.PageResponse;
 import com.itheima.chaincloud.common.util.UserThreadLocal;
+import com.itheima.chaincloud.domain.aigc.domain.ParcelItemCheckResponse;
 import com.itheima.chaincloud.domain.base.basic.AreaDTO;
 import com.itheima.chaincloud.domain.oms.domain.*;
 import com.itheima.chaincloud.domain.oms.enums.MailTypeEnum;
@@ -103,6 +106,15 @@ public class OmsServiceImpl implements OmsService {
 
     @Resource
     private TrackFeign trackFeign;
+
+    @Resource
+    private AIGCFeign aigcFeign;
+
+    /**
+     * 禁寄物品分类 ID
+     */
+    private static final Long PROHIBITED_CATEGORY_ID = 1020L;
+    private static final String PROHIBITED_GOODS_TYPE_ID = "1020";
 
     /**
      * 根据ID查询
@@ -340,6 +352,38 @@ public class OmsServiceImpl implements OmsService {
         // 寄件人收件人 地址 电话 名称 有一个不同则可以寄件
         if (ObjectUtil.equal(mailingSaveVO.getSendAddress(), mailingSaveVO.getReceiptAddress())) {
             throw new CCWebException("您的寄件人收件人地址相同，请重新填写");
+        }
+
+        // 当物品分类为空时，调用 AIGC 检测物品是否为违禁品并自动识别分类
+        if (StrUtil.isBlank(mailingSaveVO.getGoodsType())) {
+            if (StrUtil.isBlank(mailingSaveVO.getGoodsName())) {
+                throw new CCWebException("请输入物品名称");
+            }
+            ParcelItemCheckResponse checkResponse = null;
+            try {
+                checkResponse = aigcFeign.checkParcelItem(mailingSaveVO.getGoodsName().trim());
+            } catch (Exception e) {
+                log.error("调用AIGC包裹物品检测异常，放行降级，goodsName={}", mailingSaveVO.getGoodsName(), e);
+            }
+            if (ObjectUtil.isNotEmpty(checkResponse)) {
+                if (Boolean.TRUE.equals(checkResponse.getIsProhibited())
+                        || PROHIBITED_CATEGORY_ID.equals(checkResponse.getCategoryId())) {
+                    String reason = StrUtil.isNotBlank(checkResponse.getReason())
+                            ? "该物品属于禁寄物品，无法下单：" + checkResponse.getReason()
+                            : "该物品属于禁寄物品，无法下单";
+                    log.warn("下单拦截：检测到禁寄物品，goodsName={}, response={}", mailingSaveVO.getGoodsName(), checkResponse);
+                    throw new CCWebException(reason);
+                }
+                if (ObjectUtil.isNotEmpty(checkResponse.getCategoryId())) {
+                    mailingSaveVO.setGoodsType(String.valueOf(checkResponse.getCategoryId()));
+                }
+            }
+        }
+
+        // 统一校验物品分类是否为禁寄物品（1020）
+        if (PROHIBITED_GOODS_TYPE_ID.equals(StrUtil.trim(mailingSaveVO.getGoodsType()))) {
+            log.warn("下单拦截：商品分类为禁寄物品(1020)，goodsName={}", mailingSaveVO.getGoodsName());
+            throw new CCWebException("禁寄物品不允许下单，请重新选择或填写物品信息");
         }
 
         MailingSaveDTO mailingSaveDTO = BeanUtil.toBean(mailingSaveVO, MailingSaveDTO.class);

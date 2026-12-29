@@ -35,6 +35,11 @@ public class RiskControlProperties {
     private Carriage carriage = new Carriage();
 
     /**
+     * 包裹物品检测开关配置
+     */
+    private ParcelItemCheck parcelItemCheck = new ParcelItemCheck();
+
+    /**
      * 登录风控是否开启
      */
     public boolean isLoginEnabled() {
@@ -53,6 +58,13 @@ public class RiskControlProperties {
      */
     public boolean isCarriageEnabled() {
         return this.enabled && this.carriage.isEnabled();
+    }
+
+    /**
+     * 包裹物品检测是否开启
+     */
+    public boolean isParcelItemCheckEnabled() {
+        return this.enabled && this.parcelItemCheck.isEnabled();
     }
 
     @Data
@@ -75,6 +87,14 @@ public class RiskControlProperties {
     public static class Carriage {
         /**
          * AI 算运费子开关（Agent 1003）
+         */
+        private boolean enabled = true;
+    }
+
+    @Data
+    public static class ParcelItemCheck {
+        /**
+         * 包裹物品检测子开关（Agent 1004）
          */
         private boolean enabled = true;
     }

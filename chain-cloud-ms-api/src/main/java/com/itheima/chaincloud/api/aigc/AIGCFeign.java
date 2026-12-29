@@ -1,6 +1,7 @@
 package com.itheima.chaincloud.api.aigc;
 
 import com.itheima.chaincloud.domain.aigc.domain.ComputeCarriageResponse;
+import com.itheima.chaincloud.domain.aigc.domain.ParcelItemCheckResponse;
 import com.itheima.chaincloud.domain.aigc.domain.RiskLoginResponse;
 import com.itheima.chaincloud.domain.aigc.domain.RiskRefreshTokenResponse;
 import org.springframework.cloud.openfeign.FeignClient;
@@ -45,4 +46,13 @@ public interface AIGCFeign {
      */
     @PostMapping("/carriage/compute")
     ComputeCarriageResponse computeCarriage(@RequestParam("question") String question);
+
+    /**
+     * 包裹物品违禁检测与分类识别
+     *
+     * @param itemName 物品名称
+     * @return 物品检测结果
+     */
+    @PostMapping("/parcel/check")
+    ParcelItemCheckResponse checkParcelItem(@RequestParam("itemName") String itemName);
 }

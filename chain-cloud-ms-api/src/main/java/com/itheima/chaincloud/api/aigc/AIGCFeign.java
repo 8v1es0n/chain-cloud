@@ -1,6 +1,7 @@
 package com.itheima.chaincloud.api.aigc;
 
 import com.itheima.chaincloud.domain.aigc.domain.ComputeCarriageResponse;
+import com.itheima.chaincloud.domain.aigc.domain.OrganTypeResponse;
 import com.itheima.chaincloud.domain.aigc.domain.ParcelItemCheckResponse;
 import com.itheima.chaincloud.domain.aigc.domain.RiskLoginResponse;
 import com.itheima.chaincloud.domain.aigc.domain.RiskRefreshTokenResponse;
@@ -55,4 +56,13 @@ public interface AIGCFeign {
      */
     @PostMapping("/parcel/check")
     ParcelItemCheckResponse checkParcelItem(@RequestParam("itemName") String itemName);
+
+    /**
+     * 机构类型识别
+     *
+     * @param organName 机构名称
+     * @return 机构类型识别结果
+     */
+    @PostMapping("/organ/type")
+    OrganTypeResponse identifyOrganType(@RequestParam("organName") String organName);
 }

@@ -40,6 +40,11 @@ public class RiskControlProperties {
     private ParcelItemCheck parcelItemCheck = new ParcelItemCheck();
 
     /**
+     * 机构类型识别开关配置
+     */
+    private OrganType organType = new OrganType();
+
+    /**
      * 登录风控是否开启
      */
     public boolean isLoginEnabled() {
@@ -65,6 +70,13 @@ public class RiskControlProperties {
      */
     public boolean isParcelItemCheckEnabled() {
         return this.enabled && this.parcelItemCheck.isEnabled();
+    }
+
+    /**
+     * 机构类型识别是否开启
+     */
+    public boolean isOrganTypeEnabled() {
+        return this.enabled && this.organType.isEnabled();
     }
 
     @Data
@@ -95,6 +107,14 @@ public class RiskControlProperties {
     public static class ParcelItemCheck {
         /**
          * 包裹物品检测子开关（Agent 1004）
+         */
+        private boolean enabled = true;
+    }
+
+    @Data
+    public static class OrganType {
+        /**
+         * 机构类型识别子开关（Agent 1005）
          */
         private boolean enabled = true;
     }

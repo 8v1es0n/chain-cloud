@@ -98,7 +98,7 @@ public class TransportLineController {
     public void deleteLine(@PathVariable("id") Long id) {
         Boolean result = this.transportLineService.deleteLine(id);
         if (!result) {
-            throw new CCException("更新路线失败！", HttpStatus.INTERNAL_SERVER_ERROR.value());
+            throw new CCException("删除路线失败！", HttpStatus.INTERNAL_SERVER_ERROR.value());
         }
     }
 

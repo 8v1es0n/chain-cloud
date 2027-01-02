@@ -21,6 +21,10 @@ public interface TransportLineRepository {
 
     TransportLineNodeDTO findShortestPath(AgencyEntity start, AgencyEntity end, int depth);
 
+    TransportLineNodeDTO findLowestPath(AgencyEntity start, AgencyEntity end);
+
+    TransportLineNodeDTO findLowestPath(AgencyEntity start, AgencyEntity end, int depth);
+
     List<TransportLineNodeDTO> findPathList(AgencyEntity start, AgencyEntity end, int depth, int limit);
 
     Long queryCount(BaseEntity firstNode, BaseEntity secondNode);
@@ -28,6 +32,8 @@ public interface TransportLineRepository {
     Long create(BaseEntity firstNode, BaseEntity secondNode, TransportLine transportLine);
 
     Long update(TransportLine transportLine);
+
+    Long updateCostByType(Integer type, Double unitCost, Long updated);
 
     Long remove(Long lineId);
 

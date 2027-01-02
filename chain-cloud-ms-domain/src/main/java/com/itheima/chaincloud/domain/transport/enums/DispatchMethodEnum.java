@@ -39,12 +39,12 @@ public enum DispatchMethodEnum implements BaseEnum {
 
     @Override
     public Integer getCode() {
-        return null;
+        return this.code;
     }
 
     @Override
     public String getValue() {
-        return null;
+        return this.value;
     }
 
     public static DispatchMethodEnum codeOf(Integer code) {

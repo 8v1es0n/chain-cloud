@@ -6,6 +6,7 @@ import com.itheima.chaincloud.common.exception.CCException;
 import com.itheima.chaincloud.domain.transport.domain.CostConfigurationDTO;
 import com.itheima.ms.transport.enums.ExceptionEnum;
 import com.itheima.ms.transport.enums.TransportLineEnum;
+import com.itheima.ms.transport.repository.TransportLineRepository;
 import com.itheima.ms.transport.service.CostConfigurationService;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
@@ -31,6 +32,9 @@ public class CostConfigurationServiceImpl implements CostConfigurationService {
     @Resource
     private StringRedisTemplate stringRedisTemplate;
 
+    @Resource
+    private TransportLineRepository transportLineRepository;
+
     @Override
     public List<CostConfigurationDTO> findConfiguration() {
         Map<Object, Object> entries = stringRedisTemplate.opsForHash().entries(CC_TRANSPORT_COST_REDIS_KEY);
@@ -44,8 +48,19 @@ public class CostConfigurationServiceImpl implements CostConfigurationService {
 
     @Override
     public void saveConfiguration(List<CostConfigurationDTO> dto) {
+        if (ObjectUtil.isEmpty(dto)) {
+            return;
+        }
         Map<Object, Object> map = dto.stream().collect(Collectors.toMap(v -> v.getTransportLineType().toString(), v -> v.getCost().toString()));
         stringRedisTemplate.opsForHash().putAll(CC_TRANSPORT_COST_REDIS_KEY, map);
+
+        // 同步刷新 Neo4j 中存量同类型路线的成本
+        long now = System.currentTimeMillis();
+        for (CostConfigurationDTO config : dto) {
+            if (config.getTransportLineType() != null && config.getCost() != null) {
+                this.transportLineRepository.updateCostByType(config.getTransportLineType(), config.getCost(), now);
+            }
+        }
     }
 
     @Override

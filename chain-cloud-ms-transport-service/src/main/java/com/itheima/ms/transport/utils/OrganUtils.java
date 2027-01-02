@@ -34,8 +34,14 @@ public class OrganUtils {
     }
 
     public static BaseEntity toEntity(OrganDTO organDTO) {
+        if (null == organDTO || null == organDTO.getType()) {
+            throw new CCException(ExceptionEnum.ORGAN_TYPE_ERROR);
+        }
         BaseEntity baseEntity;
         OrganTypeEnum organType = OrganTypeEnum.codeOf(organDTO.getType());
+        if (null == organType) {
+            throw new CCException(ExceptionEnum.ORGAN_TYPE_ERROR);
+        }
         switch (organType) {
             case OLT: {
                 baseEntity = BeanUtil.toBean(organDTO, OLTEntity.class, CopyOptions.create().ignoreNullValue());
